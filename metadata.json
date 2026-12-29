@@ -1,0 +1,6 @@
+{
+  "name": "ClearDesk Clinic",
+  "description": "Offline-first desktop clinic management system for independent laboratory, eye, and dental clinics with Tauri 2, SQLite, A4/thermal printing, and live invoice customization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

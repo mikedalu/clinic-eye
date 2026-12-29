@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  --brand-accent: #0D6E6E;
+  --brand-accent-soft: color-mix(in srgb, var(--brand-accent) 10%, transparent);
+  --brand-accent-hover: color-mix(in srgb, var(--brand-accent) 88%, #000000);
+}
+
+@layer base {
+  html, body {
+    font-family: var(--font-sans);
+    background-color: #F6F8F9;
+    color: #121C24;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  input, select, textarea, button {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars for calm desktop feel */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CFD8DE;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #AEB9C2;
+}
+
+/* Utility for brand-tinted controls driven by Settings accent color */
+.bg-brand {
+  background-color: var(--brand-accent);
+}
+
+.bg-brand:hover {
+  background-color: var(--brand-accent-hover);
+}
+
+.text-brand {
+  color: var(--brand-accent);
+}
+
+.border-brand {
+  border-color: var(--brand-accent);
+}
+
+.bg-brand-soft {
+  background-color: var(--brand-accent-soft);
+}
+
+.ring-brand:focus-visible,
+.focus-brand:focus {
+  outline: none;
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent) 22%, transparent);
+}
+
+/* Dedicated A4 & Thermal Print Engine */
+@media print {
+  @page {
+    margin: 0;
+  }
+
+  html, body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  #print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+
+  body.print-paper-a4 #print-root {
+    width: 210mm !important;
+    min-height: 297mm !important;
+    padding: 14mm !important;
+  }
+
+  body.print-paper-80mm #print-root {
+    width: 80mm !important;
+    padding: 4mm !important;
+  }
+
+  body.print-paper-58mm #print-root {
+    width: 58mm !important;
+    padding: 2.5mm !important;
+  }
+
+  body.print-paper-report #print-root {
+    width: 100% !important;
+    padding: 12mm !important;
+  }
+
+  body.print-paper-card #print-root {
+    width: 100% !important;
+    padding: 12mm !important;
+    display: flex !important;
+    justify-content: center !important;
+    align-items: flex-start !important;
+  }
+}
+
+@media screen {
+  #print-root {
+    display: none;
+  }
+}
