@@ -12,6 +12,7 @@ import {
   ArrowLeftRight,
   Clock,
   Megaphone,
+  Timer,
 } from 'lucide-react';
 import type {
   ClinicDatabase,
@@ -29,6 +30,7 @@ import type {
   Prescription,
   QueueEntry,
   QueueStatus,
+  StaffShift,
   StaffUser,
   Visit,
 } from './types/clinic.ts';
@@ -42,12 +44,20 @@ import {
 } from './lib/db.ts';
 import { ROLE_LABELS, ROLE_PERMISSIONS } from './lib/permissions.ts';
 import { createDefaultOutreachDefaults } from './lib/outreach.ts';
+import {
+  canRoleHandleCash,
+  computeShiftMetrics,
+  formatShiftDuration,
+  getOpenShiftForStaff,
+  getVarianceMeta,
+} from './lib/shifts.ts';
 import { DashboardPage } from './pages/DashboardPage.tsx';
 import { QueuePage } from './pages/QueuePage.tsx';
 import { PatientsPage } from './pages/PatientsPage.tsx';
 import { BillingPage } from './pages/BillingPage.tsx';
 import { InventoryPage } from './pages/InventoryPage.tsx';
 import { OutreachPage } from './pages/OutreachPage.tsx';
+import { ShiftsPage } from './pages/ShiftsPage.tsx';
 import { ReportsPage } from './pages/ReportsPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { PrintPreviewModal } from './components/PrintPreviewModal.tsx';
@@ -83,6 +93,7 @@ const NAV_ITEMS: {
   { id: 'billing', label: 'Billing', title: 'Billing & Invoicing', icon: ReceiptText },
   { id: 'inventory', label: 'Inventory', title: 'Optical Inventory', icon: Package },
   { id: 'outreach', label: 'Outreach', title: 'Patient Outreach & Campaigns', icon: Megaphone },
+  { id: 'shifts', label: 'Shifts', title: 'Staff Shifts & Time Clock', icon: Timer },
   { id: 'reports', label: 'Reports', title: 'Reports & Exports', icon: BarChart3 },
   { id: 'settings', label: 'Settings', title: 'Settings', icon: Settings },
 ];
@@ -125,6 +136,11 @@ export default function App() {
   const visibleNavItems = useMemo(
     () => NAV_ITEMS.filter((item) => permissions.routes.includes(item.id)),
     [permissions]
+  );
+
+  const activeUserShift = useMemo(
+    () => (currentUser ? getOpenShiftForStaff(db.shifts, currentUser.id) : undefined),
+    [db.shifts, currentUser]
   );
 
   // Ensure route is always allowed for the signed-in role
@@ -479,6 +495,9 @@ export default function App() {
                 method,
                 amount,
                 reference: reference || 'Balance Settlement',
+                cashierId: currentUser?.id,
+                cashierName: currentUser?.fullName,
+                shiftId: activeUserShift?.id,
               },
             ],
           };
@@ -490,7 +509,92 @@ export default function App() {
           : `Recorded partial payment of ${formatMoney(amount, db.settings.currencySymbol)} (${method}).`
       );
     },
-    [db.invoices, db.settings.currencySymbol, pushToast]
+    [db.invoices, db.settings.currencySymbol, pushToast, currentUser, activeUserShift]
+  );
+
+  const handleOpenShift = useCallback(
+    (openingFloat: number, notes: string) => {
+      if (!currentUser) return;
+      const existing = getOpenShiftForStaff(db.shifts, currentUser.id);
+      if (existing) {
+        pushToast('You already have an open shift.', 'info');
+        return;
+      }
+      const nextShift: StaffShift = {
+        id: generateId('shf'),
+        staffId: currentUser.id,
+        staffName: currentUser.fullName,
+        staffRole: currentUser.role,
+        clockInAt: new Date().toISOString(),
+        status: 'open',
+        openingFloat: canRoleHandleCash(currentUser.role) ? openingFloat : 0,
+        notes,
+      };
+      setDb((prev) => ({
+        ...prev,
+        shifts: [nextShift, ...(prev.shifts ?? [])],
+      }));
+      pushToast(
+        canRoleHandleCash(currentUser.role)
+          ? `Shift opened with ${formatMoney(nextShift.openingFloat, db.settings.currencySymbol)} float.`
+          : `Clocked in for shift at ${new Date(nextShift.clockInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+      );
+    },
+    [currentUser, db.shifts, db.settings.currencySymbol, pushToast]
+  );
+
+  const handleCloseShift = useCallback(
+    (shiftId: string, countedCash: number | undefined, notes: string) => {
+      const target = (db.shifts ?? []).find((s) => s.id === shiftId);
+      if (!target || target.status === 'closed') return;
+      const isCash = canRoleHandleCash(target.staffRole);
+      const metrics = computeShiftMetrics(db.invoices, target);
+      const variance =
+        isCash && countedCash !== undefined
+          ? Number((countedCash - metrics.expectedCash).toFixed(2))
+          : undefined;
+      const closedAt = new Date().toISOString();
+
+      setDb((prev) => ({
+        ...prev,
+        shifts: (prev.shifts ?? []).map((s) =>
+          s.id !== shiftId
+            ? s
+            : {
+                ...s,
+                status: 'closed',
+                clockOutAt: closedAt,
+                notes,
+                closedBy: currentUser?.fullName ?? target.staffName,
+                ...(isCash
+                  ? {
+                      cashTotal: metrics.cashTotal,
+                      cardTotal: metrics.cardTotal,
+                      transferTotal: metrics.transferTotal,
+                      paymentCount: metrics.paymentCount,
+                      expectedCash: metrics.expectedCash,
+                      countedCash,
+                      cashVariance: variance,
+                    }
+                  : {}),
+              }
+        ),
+      }));
+
+      if (isCash) {
+        const meta = getVarianceMeta(variance);
+        pushToast(
+          `Shift closed for ${target.staffName} — ${meta.label}${
+            variance !== undefined && Math.abs(variance) >= 0.005
+              ? ` (${variance > 0 ? '+' : '-'}${formatMoney(Math.abs(variance), db.settings.currencySymbol)})`
+              : ''
+          }.`
+        );
+      } else {
+        pushToast(`Clocked out ${target.staffName}.`);
+      }
+    },
+    [db.shifts, db.invoices, db.settings.currencySymbol, currentUser, pushToast]
   );
 
   const handleSaveInventoryItem = useCallback(
@@ -815,6 +919,14 @@ export default function App() {
                       ? 'Client PC'
                       : 'Standalone'}
                 </div>
+                <div
+                  className="text-[11px] truncate mt-0.5 font-mono tabular-nums"
+                  style={{ color: activeUserShift ? '#15803D' : '#6B7A87' }}
+                >
+                  {activeUserShift
+                    ? `Clocked in · ${formatShiftDuration(activeUserShift.clockInAt)}`
+                    : 'Not clocked in'}
+                </div>
               </div>
               <ArrowLeftRight className="w-3.5 h-3.5 text-[#6B7A87] shrink-0" />
             </button>
@@ -978,12 +1090,14 @@ export default function App() {
               <BillingPage
                 db={db}
                 currentUser={currentUser}
+                activeShift={activeUserShift}
                 canReconcileCashier={permissions.canReconcileCashier}
                 initialPatientId={billingPatientId}
                 onConsumeInitialPatient={() => setBillingPatientId(null)}
                 onCreateInvoice={handleCreateInvoice}
                 onRecordPayment={handleRecordPayment}
                 onOpenPrintPreview={(inv) => setPreviewInvoice(inv)}
+                onOpenShifts={() => setRoute('shifts')}
                 onToast={pushToast}
               />
             )}
@@ -1017,6 +1131,18 @@ export default function App() {
                       }
                     : undefined
                 }
+                onToast={pushToast}
+              />
+            )}
+
+            {route === 'shifts' && (
+              <ShiftsPage
+                db={db}
+                currentUser={currentUser}
+                canManageAllShifts={permissions.canManageAllShifts}
+                onOpenShift={handleOpenShift}
+                onCloseShift={handleCloseShift}
+                onOpenBilling={permissions.canCreateInvoices ? () => setRoute('billing') : undefined}
                 onToast={pushToast}
               />
             )}

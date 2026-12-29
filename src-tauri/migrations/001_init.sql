@@ -151,7 +151,30 @@ CREATE TABLE IF NOT EXISTS payments (
   method TEXT NOT NULL CHECK (method IN ('Cash', 'Card', 'Transfer')),
   amount REAL NOT NULL,
   reference TEXT,
+  cashier_id TEXT,
+  cashier_name TEXT,
+  shift_id TEXT,
   FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS staff_shifts (
+  id TEXT PRIMARY KEY,
+  staff_id TEXT NOT NULL,
+  staff_name TEXT NOT NULL,
+  staff_role TEXT NOT NULL CHECK (staff_role IN ('admin', 'doctor', 'front_desk')),
+  clock_in_at TEXT NOT NULL,
+  clock_out_at TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+  opening_float REAL NOT NULL DEFAULT 0,
+  expected_cash REAL,
+  counted_cash REAL,
+  cash_variance REAL,
+  cash_total REAL,
+  card_total REAL,
+  transfer_total REAL,
+  payment_count INTEGER,
+  notes TEXT NOT NULL DEFAULT '',
+  closed_by TEXT
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -233,3 +256,5 @@ CREATE INDEX IF NOT EXISTS idx_payments_method ON payments(method);
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_queue_status ON queue_entries(status);
 CREATE INDEX IF NOT EXISTS idx_outreach_campaigns_channel ON outreach_campaigns(channel);
+CREATE INDEX IF NOT EXISTS idx_staff_shifts_staff_status ON staff_shifts(staff_id, status);
+CREATE INDEX IF NOT EXISTS idx_payments_shift ON payments(shift_id);

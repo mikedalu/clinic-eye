@@ -15,6 +15,7 @@ import type {
   Invoice,
   InvoiceLineItem,
   PaymentMethod,
+  StaffShift,
   StaffUser,
 } from '../types/clinic.ts';
 import {
@@ -26,11 +27,13 @@ import {
   generateId,
 } from '../lib/db.ts';
 import { getExpiryInfo } from '../lib/expiry.ts';
+import { computeShiftMetrics, formatShiftDuration } from '../lib/shifts.ts';
 import { useBarcodeScanner } from '../hooks/useBarcodeScanner.ts';
 
 interface BillingPageProps {
   db: ClinicDatabase;
   currentUser: StaffUser;
+  activeShift?: StaffShift;
   canReconcileCashier: boolean;
   initialPatientId?: string | null;
   onConsumeInitialPatient?: () => void;
@@ -42,6 +45,7 @@ interface BillingPageProps {
     reference?: string
   ) => void;
   onOpenPrintPreview: (invoice: Invoice) => void;
+  onOpenShifts?: () => void;
   onToast: (message: string, tone?: 'success' | 'error' | 'info') => void;
 }
 
@@ -64,12 +68,14 @@ function localDateKey(d: Date): string {
 export function BillingPage({
   db,
   currentUser,
+  activeShift,
   canReconcileCashier,
   initialPatientId,
   onConsumeInitialPatient,
   onCreateInvoice,
   onRecordPayment,
   onOpenPrintPreview,
+  onOpenShifts,
   onToast,
 }: BillingPageProps) {
   const cur = db.settings.currencySymbol || '₦';
@@ -78,6 +84,7 @@ export function BillingPage({
   const [search, setSearch] = useState('');
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<'all' | 'open' | 'paid'>('all');
+  const [shiftCashierFilter, setShiftCashierFilter] = useState<string>('all');
   const [patientId, setPatientId] = useState<string>('');
   const [cart, setCart] = useState<InvoiceLineItem[]>([]);
   const [discountType, setDiscountType] = useState<'amount' | 'percent'>('amount');
@@ -156,6 +163,11 @@ export function BillingPage({
   });
 
   // Cashier Shift metrics & today's payment ledger
+  const activeShiftMetrics = useMemo(
+    () => (activeShift ? computeShiftMetrics(db.invoices, activeShift) : null),
+    [db.invoices, activeShift]
+  );
+
   const shiftSummary = useMemo(() => {
     const now = new Date();
     const paymentsToday: {
@@ -165,8 +177,12 @@ export function BillingPage({
       method: PaymentMethod;
       amount: number;
       reference: string;
+      cashierId?: string;
+      cashierName: string;
+      shiftId?: string;
     }[] = [];
 
+    const cashierNames = new Set<string>();
     let cashTotal = 0;
     let cashCount = 0;
     let cardTotal = 0;
@@ -183,6 +199,15 @@ export function BillingPage({
       }
       for (const pay of inv.payments) {
         if (!isSameLocalDay(pay.paidAt, now)) continue;
+        const cashierLabel = pay.cashierName || 'Unassigned';
+        cashierNames.add(cashierLabel);
+
+        if (shiftCashierFilter === 'my_shift') {
+          if (!activeShift || pay.shiftId !== activeShift.id) continue;
+        } else if (shiftCashierFilter !== 'all') {
+          if (cashierLabel !== shiftCashierFilter) continue;
+        }
+
         paymentsToday.push({
           id: pay.id,
           invoice: inv,
@@ -190,6 +215,9 @@ export function BillingPage({
           method: pay.method,
           amount: pay.amount,
           reference: pay.reference,
+          cashierId: pay.cashierId,
+          cashierName: cashierLabel,
+          shiftId: pay.shiftId,
         });
         if (pay.method === 'Cash') {
           cashTotal += pay.amount;
@@ -218,8 +246,9 @@ export function BillingPage({
       openInvoicesCount,
       openBalancesTotal: Number(openBalancesTotal.toFixed(2)),
       paymentsToday,
+      cashierOptions: Array.from(cashierNames).sort(),
     };
-  }, [db.invoices]);
+  }, [db.invoices, shiftCashierFilter, activeShift]);
 
   const handleExportShiftCsv = () => {
     const today = localDateKey(new Date());
@@ -228,9 +257,11 @@ export function BillingPage({
       'Invoice #',
       'Patient',
       'Patient ID',
+      'Cashier',
+      'Shift ID',
       'Method',
       'Amount',
-      'Reference / Cashier',
+      'Reference',
       'Invoice Status',
     ];
     const rows = shiftSummary.paymentsToday.map((p) => [
@@ -238,6 +269,8 @@ export function BillingPage({
       p.invoice.invoiceNumber,
       p.invoice.patientName,
       p.invoice.patientCode || 'Walk-in',
+      p.cashierName,
+      p.shiftId ?? '',
       p.method,
       p.amount.toFixed(2),
       p.reference,
@@ -245,10 +278,10 @@ export function BillingPage({
     ]);
     const summaryRows = [
       [],
-      ['SUMMARY', today, '', '', 'Cash', shiftSummary.cashTotal.toFixed(2), `${shiftSummary.cashCount} payment(s)`, ''],
-      ['SUMMARY', today, '', '', 'Card', shiftSummary.cardTotal.toFixed(2), `${shiftSummary.cardCount} payment(s)`, ''],
-      ['SUMMARY', today, '', '', 'Transfer', shiftSummary.transferTotal.toFixed(2), `${shiftSummary.transferCount} payment(s)`, ''],
-      ['TOTAL', today, '', '', 'All Methods', shiftSummary.totalCollected.toFixed(2), `${shiftSummary.paymentCount} payment(s)`, ''],
+      ['SUMMARY', today, '', '', '', '', 'Cash', shiftSummary.cashTotal.toFixed(2), `${shiftSummary.cashCount} payment(s)`, ''],
+      ['SUMMARY', today, '', '', '', '', 'Card', shiftSummary.cardTotal.toFixed(2), `${shiftSummary.cardCount} payment(s)`, ''],
+      ['SUMMARY', today, '', '', '', '', 'Transfer', shiftSummary.transferTotal.toFixed(2), `${shiftSummary.transferCount} payment(s)`, ''],
+      ['TOTAL', today, '', '', '', '', 'All Methods', shiftSummary.totalCollected.toFixed(2), `${shiftSummary.paymentCount} payment(s)`, ''],
     ];
     const csv = [...[header], ...rows, ...summaryRows]
       .map((line) => line.map((cell) => csvEscape(cell)).join(','))
@@ -414,6 +447,9 @@ export function BillingPage({
                 method: paymentMethod,
                 amount: amountPaid,
                 reference: `${paymentMethod} · ${currentUser.fullName}`,
+                cashierId: currentUser.id,
+                cashierName: currentUser.fullName,
+                shiftId: activeShift?.id,
               },
             ]
           : [],
@@ -1024,96 +1060,152 @@ export function BillingPage({
 
       {view === 'shift' && canReconcileCashier && (
         /* Today's Cashier Shift Payment Ledger */
-        <div className="bg-white border border-[#E3E8EC] rounded-lg overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E3E8EC] flex items-center justify-between gap-3 flex-wrap">
-            <div>
-              <h2 className="text-[15px] font-semibold text-[#121C24]">Today&apos;s Cashier Shift Ledger</h2>
-              <p className="text-[12px] text-[#556572]">
-                All Cash, Card, and Transfer payments recorded today · Active cashier: {currentUser.fullName}
-              </p>
+        <div className="space-y-4">
+          <div className="bg-white border border-[#E3E8EC] rounded-lg px-5 py-3.5 flex items-center justify-between gap-4 flex-wrap">
+            <div className="text-[13px] text-[#3B4B57]">
+              {activeShift && activeShiftMetrics ? (
+                <>
+                  <span className="font-semibold text-[#15803D]">Shift Open</span> ·{' '}
+                  {currentUser.fullName} · {formatShiftDuration(activeShift.clockInAt)} · Opening float{' '}
+                  <span className="font-mono tabular-nums text-[#121C24]">
+                    {formatMoney(activeShift.openingFloat, cur)}
+                  </span>{' '}
+                  · Expected drawer{' '}
+                  <span className="font-mono font-semibold tabular-nums text-[#121C24]">
+                    {formatMoney(activeShiftMetrics.expectedCash, cur)}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold text-[#B45309]">No Active Shift</span> · New payments
+                  are tagged to {currentUser.fullName}, but opening a shift tracks your float and cash
+                  reconciliation.
+                </>
+              )}
             </div>
-            <div className="text-[12px] font-mono tabular-nums text-[#3B4B57]">
-              Total: <span className="font-semibold text-[#121C24]">{formatMoney(shiftSummary.totalCollected, cur)}</span>
-            </div>
+            {onOpenShifts && (
+              <button
+                type="button"
+                onClick={onOpenShifts}
+                className="px-3 py-1.5 text-[12px] font-medium bg-white border border-[#D4DCE2] rounded-md text-[#121C24] hover:bg-[#F6F8F9] cursor-pointer whitespace-nowrap"
+              >
+                {activeShift ? 'Manage / Close Shift' : 'Clock In & Open Drawer'}
+              </button>
+            )}
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-[13px] border-collapse">
-              <thead>
-                <tr className="border-b border-[#E3E8EC] bg-[#FAFBFB] text-[#556572] text-[12px]">
-                  <th className="text-left py-2.5 px-5 font-medium">Time</th>
-                  <th className="text-left py-2.5 px-4 font-medium">Invoice</th>
-                  <th className="text-left py-2.5 px-4 font-medium">Patient</th>
-                  <th className="text-left py-2.5 px-4 font-medium">Method</th>
-                  <th className="text-left py-2.5 px-4 font-medium">Reference / Cashier</th>
-                  <th className="text-right py-2.5 px-4 font-medium">Amount</th>
-                  <th className="text-right py-2.5 px-5 font-medium">Receipt</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EEF2F5]">
-                {shiftSummary.paymentsToday.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-[#6B7A87]">
-                      No payments recorded yet today.
-                    </td>
+          <div className="bg-white border border-[#E3E8EC] rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E3E8EC] flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <h2 className="text-[15px] font-semibold text-[#121C24]">Today&apos;s Cashier Shift Ledger</h2>
+                <p className="text-[12px] text-[#556572]">
+                  All Cash, Card, and Transfer payments recorded today · Active cashier: {currentUser.fullName}
+                </p>
+              </div>
+              <div className="flex items-center gap-3 flex-wrap">
+                <select
+                  value={shiftCashierFilter}
+                  onChange={(e) => setShiftCashierFilter(e.target.value)}
+                  className="px-3 py-1.5 text-[12px] bg-white border border-[#D4DCE2] rounded-md focus-brand"
+                >
+                  <option value="all">All Cashiers Today</option>
+                  {activeShift && (
+                    <option value="my_shift">My Active Shift Only</option>
+                  )}
+                  {shiftSummary.cashierOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <div className="text-[12px] font-mono tabular-nums text-[#3B4B57]">
+                  Total: <span className="font-semibold text-[#121C24]">{formatMoney(shiftSummary.totalCollected, cur)}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-[13px] border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E3E8EC] bg-[#FAFBFB] text-[#556572] text-[12px]">
+                    <th className="text-left py-2.5 px-5 font-medium">Time</th>
+                    <th className="text-left py-2.5 px-4 font-medium">Invoice</th>
+                    <th className="text-left py-2.5 px-4 font-medium">Patient</th>
+                    <th className="text-left py-2.5 px-4 font-medium">Cashier</th>
+                    <th className="text-left py-2.5 px-4 font-medium">Method</th>
+                    <th className="text-left py-2.5 px-4 font-medium">Reference</th>
+                    <th className="text-right py-2.5 px-4 font-medium">Amount</th>
+                    <th className="text-right py-2.5 px-5 font-medium">Receipt</th>
                   </tr>
-                ) : (
-                  shiftSummary.paymentsToday.map((p) => (
-                    <tr key={p.id} className="hover:bg-[#FAFBFB]">
-                      <td className="py-3 px-5 text-[#556572] font-mono text-[12px] tabular-nums whitespace-nowrap">
-                        {new Date(p.paidAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </td>
-                      <td className="py-3 px-4 font-mono font-medium text-[#121C24] tabular-nums">
-                        {p.invoice.invoiceNumber}
-                      </td>
-                      <td className="py-3 px-4 text-[#121C24]">{p.invoice.patientName}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className="text-[12px] font-medium"
-                          style={{
-                            color:
-                              p.method === 'Cash'
-                                ? '#15803D'
-                                : p.method === 'Card'
-                                  ? '#1D4ED8'
-                                  : '#6D28D9',
-                          }}
-                        >
-                          {p.method}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-[#556572] text-[12px]">{p.reference || '—'}</td>
-                      <td className="py-3 px-4 text-right font-mono font-medium text-[#121C24] tabular-nums">
-                        {formatMoney(p.amount, cur)}
-                      </td>
-                      <td className="py-3 px-5 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => onOpenPrintPreview(p.invoice)}
-                          className="inline-flex items-center gap-1 text-[12px] font-medium text-brand hover:underline cursor-pointer"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          Print
-                        </button>
+                </thead>
+                <tbody className="divide-y divide-[#EEF2F5]">
+                  {shiftSummary.paymentsToday.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-10 text-center text-[#6B7A87]">
+                        No payments match this filter for today.
                       </td>
                     </tr>
-                  ))
+                  ) : (
+                    shiftSummary.paymentsToday.map((p) => (
+                      <tr key={p.id} className="hover:bg-[#FAFBFB]">
+                        <td className="py-3 px-5 text-[#556572] font-mono text-[12px] tabular-nums whitespace-nowrap">
+                          {new Date(p.paidAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </td>
+                        <td className="py-3 px-4 font-mono font-medium text-[#121C24] tabular-nums">
+                          {p.invoice.invoiceNumber}
+                        </td>
+                        <td className="py-3 px-4 text-[#121C24]">{p.invoice.patientName}</td>
+                        <td className="py-3 px-4 text-[#3B4B57] text-[12px] whitespace-nowrap">
+                          {p.cashierName}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className="text-[12px] font-medium"
+                            style={{
+                              color:
+                                p.method === 'Cash'
+                                  ? '#15803D'
+                                  : p.method === 'Card'
+                                    ? '#1D4ED8'
+                                    : '#6D28D9',
+                            }}
+                          >
+                            {p.method}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-[#556572] text-[12px]">{p.reference || '—'}</td>
+                        <td className="py-3 px-4 text-right font-mono font-medium text-[#121C24] tabular-nums">
+                          {formatMoney(p.amount, cur)}
+                        </td>
+                        <td className="py-3 px-5 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => onOpenPrintPreview(p.invoice)}
+                            className="inline-flex items-center gap-1 text-[12px] font-medium text-brand hover:underline cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Print
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {shiftSummary.paymentsToday.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t border-[#E3E8EC] bg-[#FAFBFB] text-[12px] font-medium text-[#3B4B57]">
+                      <td colSpan={6} className="py-3 px-5 font-mono tabular-nums">
+                        Cash {formatMoney(shiftSummary.cashTotal, cur)} · Card {formatMoney(shiftSummary.cardTotal, cur)} · Transfer {formatMoney(shiftSummary.transferTotal, cur)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold text-[#121C24] tabular-nums">
+                        {formatMoney(shiftSummary.totalCollected, cur)}
+                      </td>
+                      <td className="py-3 px-5" />
+                    </tr>
+                  </tfoot>
                 )}
-              </tbody>
-              {shiftSummary.paymentsToday.length > 0 && (
-                <tfoot>
-                  <tr className="border-t border-[#E3E8EC] bg-[#FAFBFB] text-[12px] font-medium text-[#3B4B57]">
-                    <td colSpan={5} className="py-3 px-5 font-mono tabular-nums">
-                      Cash {formatMoney(shiftSummary.cashTotal, cur)} · Card {formatMoney(shiftSummary.cardTotal, cur)} · Transfer {formatMoney(shiftSummary.transferTotal, cur)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono font-semibold text-[#121C24] tabular-nums">
-                      {formatMoney(shiftSummary.totalCollected, cur)}
-                    </td>
-                    <td className="py-3 px-5" />
-                  </tr>
-                </tfoot>
-              )}
-            </table>
+              </table>
+            </div>
           </div>
         </div>
       )}

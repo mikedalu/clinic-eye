@@ -17,6 +17,7 @@ export interface RolePermissions {
   canCreateInvoices: boolean;
   canCollectPayments: boolean;
   canReconcileCashier: boolean; // Today's shift totals & payment ledger
+  canManageAllShifts: boolean; // View, filter, export, and close any staff shift
   canManageInventory: boolean;
   canSendOutreach: boolean;
   canViewReports: boolean;
@@ -27,7 +28,7 @@ export interface RolePermissions {
 
 export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
   admin: {
-    routes: ['dashboard', 'queue', 'patients', 'billing', 'inventory', 'outreach', 'reports', 'settings'],
+    routes: ['dashboard', 'queue', 'patients', 'billing', 'inventory', 'outreach', 'shifts', 'reports', 'settings'],
     canCheckInPatient: true,
     canCreatePatient: true,
     canEditPatient: true,
@@ -37,6 +38,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canCreateInvoices: true,
     canCollectPayments: true,
     canReconcileCashier: true,
+    canManageAllShifts: true,
     canManageInventory: true,
     canSendOutreach: true,
     canViewReports: true,
@@ -45,7 +47,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageUsersAndNetwork: true,
   },
   doctor: {
-    routes: ['dashboard', 'queue', 'patients', 'inventory'],
+    routes: ['dashboard', 'queue', 'patients', 'inventory', 'shifts'],
     canCheckInPatient: true,
     canCreatePatient: true,
     canEditPatient: true,
@@ -55,6 +57,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canCreateInvoices: false,
     canCollectPayments: false,
     canReconcileCashier: false,
+    canManageAllShifts: false,
     canManageInventory: false,
     canSendOutreach: false,
     canViewReports: false,
@@ -63,7 +66,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageUsersAndNetwork: false,
   },
   front_desk: {
-    routes: ['dashboard', 'queue', 'patients', 'billing', 'inventory', 'outreach'],
+    routes: ['dashboard', 'queue', 'patients', 'billing', 'inventory', 'outreach', 'shifts'],
     canCheckInPatient: true,
     canCreatePatient: true,
     canEditPatient: true,
@@ -73,6 +76,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canCreateInvoices: true,
     canCollectPayments: true,
     canReconcileCashier: true,
+    canManageAllShifts: false,
     canManageInventory: false,
     canSendOutreach: true,
     canViewReports: false,
@@ -93,7 +97,8 @@ export const PERMISSION_MATRIX_ROWS: {
   { label: 'Patient Profiles', admin: 'Create, edit, delete', doctor: 'Create & edit', front_desk: 'Create & edit' },
   { label: 'Eye Exams & Rx Authoring', admin: 'Full', doctor: 'Full', front_desk: 'View & print only' },
   { label: 'Billing, POS & Cashiering', admin: 'Full', doctor: 'No access', front_desk: 'Invoices, payments, change & receipts' },
-  { label: 'Daily Cashier Shift Ledger', admin: 'Full', doctor: 'No access', front_desk: 'Today’s drawer totals & shift CSV' },
+  { label: 'Daily Cashier Shift Ledger', admin: 'Full', doctor: 'No access', front_desk: 'Drawer totals, cashier filter & CSV' },
+  { label: 'Staff Shifts & Time Clock', admin: 'All staff, reconcile & CSV', doctor: 'Own clock-in/out history', front_desk: 'Own open/close float & history' },
   { label: 'Optical Inventory', admin: 'Full CRUD', doctor: 'View stock', front_desk: 'View & scan' },
   { label: 'Patient Outreach & Campaigns', admin: 'Full', doctor: 'No access', front_desk: 'WhatsApp & Email campaigns' },
   { label: 'Reports & CSV Exports', admin: 'Full', doctor: 'No access', front_desk: 'No access' },

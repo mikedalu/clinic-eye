@@ -70,6 +70,11 @@ export function loadDatabase(): ClinicDatabase {
                   ? []
                   : seed.users,
           queue: Array.isArray(parsed.queue) ? parsed.queue : seed.queue,
+          shifts: Array.isArray(parsed.shifts)
+            ? parsed.shifts
+            : isCleanProductionBuild() || parsed.deploymentMode === 'production'
+              ? []
+              : (seed.shifts ?? []),
           outreachTemplates:
             Array.isArray(parsed.outreachTemplates) && parsed.outreachTemplates.length > 0
               ? parsed.outreachTemplates
@@ -299,6 +304,7 @@ export function generateSqlDump(db: ClinicDatabase): string {
     `BEGIN TRANSACTION;`,
     '',
     `DELETE FROM payments;`,
+    `DELETE FROM staff_shifts;`,
     `DELETE FROM invoice_items;`,
     `DELETE FROM invoices;`,
     `DELETE FROM prescriptions;`,
@@ -398,11 +404,43 @@ export function generateSqlDump(db: ClinicDatabase): string {
     }
     for (const pay of inv.payments) {
       lines.push(
-        `INSERT INTO payments (id, invoice_id, paid_at, method, amount, reference) VALUES (${[
-          pay.id, inv.id, pay.paidAt, pay.method, pay.amount, pay.reference,
+        `INSERT INTO payments (id, invoice_id, paid_at, method, amount, reference, cashier_id, cashier_name, shift_id) VALUES (${[
+          pay.id,
+          inv.id,
+          pay.paidAt,
+          pay.method,
+          pay.amount,
+          pay.reference,
+          pay.cashierId ?? null,
+          pay.cashierName ?? null,
+          pay.shiftId ?? null,
         ].map(sqlVal).join(', ')});`
       );
     }
+  }
+
+  for (const sh of db.shifts ?? []) {
+    lines.push(
+      `INSERT INTO staff_shifts (id, staff_id, staff_name, staff_role, clock_in_at, clock_out_at, status, opening_float, expected_cash, counted_cash, cash_variance, cash_total, card_total, transfer_total, payment_count, notes, closed_by) VALUES (${[
+        sh.id,
+        sh.staffId,
+        sh.staffName,
+        sh.staffRole,
+        sh.clockInAt,
+        sh.clockOutAt ?? null,
+        sh.status,
+        sh.openingFloat,
+        sh.expectedCash ?? null,
+        sh.countedCash ?? null,
+        sh.cashVariance ?? null,
+        sh.cashTotal ?? null,
+        sh.cardTotal ?? null,
+        sh.transferTotal ?? null,
+        sh.paymentCount ?? null,
+        sh.notes,
+        sh.closedBy ?? null,
+      ].map(sqlVal).join(', ')});`
+    );
   }
 
   lines.push('', `COMMIT;`);

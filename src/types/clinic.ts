@@ -22,6 +22,7 @@ export type NavRoute =
   | 'billing'
   | 'inventory'
   | 'outreach'
+  | 'shifts'
   | 'reports'
   | 'settings';
 
@@ -225,6 +226,29 @@ export interface PaymentRecord {
   method: PaymentMethod;
   amount: number;
   reference: string;
+  cashierId?: string;
+  cashierName?: string;
+  shiftId?: string;
+}
+
+export interface StaffShift {
+  id: string;
+  staffId: string;
+  staffName: string;
+  staffRole: UserRole;
+  clockInAt: string;
+  clockOutAt?: string;
+  status: 'open' | 'closed';
+  openingFloat: number;
+  expectedCash?: number;
+  countedCash?: number;
+  cashVariance?: number;
+  cashTotal?: number;
+  cardTotal?: number;
+  transferTotal?: number;
+  paymentCount?: number;
+  notes: string;
+  closedBy?: string;
 }
 
 export interface Invoice {
@@ -317,6 +341,7 @@ export interface ClinicDatabase {
   services: ServiceItem[];
   inventory: InventoryItem[];
   invoices: Invoice[];
+  shifts?: StaffShift[];
   outreachTemplates?: OutreachTemplate[];
   outreachCampaigns?: OutreachCampaign[];
   outreachDefaults?: OutreachDefaults;
