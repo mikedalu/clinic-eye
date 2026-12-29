@@ -33,7 +33,9 @@ npm install @tauri-apps/api @tauri-apps/plugin-sql @tauri-apps/plugin-dialog @ta
 3. Generate required app icons **before** building (otherwise `tauri build` stops on missing `icons/icon.ico`):
 
 ```bash
-npx tauri icon path/to/your-logo.png
+make tauri-icon
+# or directly:
+npx tauri icon ./src/public/logo.png --fit contain
 ```
 
 4. Run dev or build the Windows `.msi` / `.exe` installer:

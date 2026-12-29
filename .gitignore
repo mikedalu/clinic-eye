@@ -1,8 +1,50 @@
+# Dependencies
 node_modules/
+
+# Build outputs
 build/
 dist/
+out/
+server.js
+*.tsbuildinfo
+
+# Test and coverage
 coverage/
-.DS_Store
-*.log
-.env*
+
+# Environment files
+.env
+.env.*
 !.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/gen/
+.tauri/
+
+# Local runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Editor and OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+*:Zone.Identifier
+
+# IDE / tooling
+.idea/
+.vscode/
+.vite/
+.cache/

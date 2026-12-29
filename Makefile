@@ -60,12 +60,16 @@ lint:
 clean:
 	npm run clean
 
+ICON ?= ./src/public/logo.png
+FIT ?= contain
+
 tauri-icon:
-	@if [ -z "$(ICON)" ]; then \
-		echo "Usage: make tauri-icon ICON=path/to/your-logo.png"; \
+	@if [ ! -f "$(ICON)" ]; then \
+		echo "Icon not found: $(ICON)"; \
+		echo "Usage: make tauri-icon ICON=./src/public/logo.png FIT=contain"; \
 		exit 1; \
 	fi
-	npx tauri icon "$(ICON)"
+	npx tauri icon "$(ICON)" --fit "$(FIT)"
 
 tauri-dev:
 	npx tauri dev
